@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -11,6 +14,27 @@ import '../../../settings/presentation/providers/settings_provider.dart';
 import '../providers/auth_provider.dart';
 import '../providers/auth_state.dart';
 
+/// Warm "liquid glass" palette inspired by the car-widget reference layout:
+/// flowing cream → bronze → taupe tones beneath frosted, translucent panels.
+class _Glass {
+  _Glass._();
+
+  static const Color cream = Color(0xFFEDE3D7);
+  static const Color sand = Color(0xFFCDB7A0);
+  static const Color bronze = Color(0xFF9C8470);
+  static const Color taupe = Color(0xFF6E5C4E);
+  static const Color espresso = Color(0xFF4A3D34);
+
+  static const Color glow = Color(0xFFF6ECE0);
+
+  static const LinearGradient backdrop = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: <Color>[cream, sand, bronze, taupe],
+    stops: <double>[0.0, 0.38, 0.72, 1.0],
+  );
+}
+
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
 
@@ -19,27 +43,33 @@ class LoginScreen extends ConsumerStatefulWidget {
 }
 
 class _LoginScreenState extends ConsumerState<LoginScreen>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
   final TextEditingController _email =
       TextEditingController(text: 'demo@wavego.app');
   final TextEditingController _password =
       TextEditingController(text: 'Wavego@123');
 
+  bool _rememberMe = true;
+
   late final AnimationController _entrance = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 850),
+    duration: const Duration(milliseconds: 950),
   )..forward();
 
-  bool _rememberMe = true;
+  // Slow, continuous drift that animates the flowing glass background.
+  late final AnimationController _ambient = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 16),
+  )..repeat();
 
   late final Animation<double> _heroAnim = CurvedAnimation(
     parent: _entrance,
-    curve: const Interval(0.0, 0.6, curve: Curves.easeOut),
+    curve: const Interval(0.0, 0.55, curve: Curves.easeOutCubic),
   );
-  late final Animation<double> _sheetAnim = CurvedAnimation(
+  late final Animation<double> _cardAnim = CurvedAnimation(
     parent: _entrance,
-    curve: const Interval(0.25, 1.0, curve: Curves.easeOutCubic),
+    curve: const Interval(0.30, 1.0, curve: Curves.easeOutCubic),
   );
 
   @override
@@ -47,6 +77,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     _email.dispose();
     _password.dispose();
     _entrance.dispose();
+    _ambient.dispose();
     super.dispose();
   }
 
@@ -101,47 +132,125 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
 
     return Scaffold(
       resizeToAvoidBottomInset: true,
-      body: Container(
-        decoration: const BoxDecoration(gradient: AppColors.brandGradient),
-        child: SafeArea(
-          bottom: false,
-          child: LayoutBuilder(
-            builder: (BuildContext context, BoxConstraints constraints) {
-              return SingleChildScrollView(
-                physics: const BouncingScrollPhysics(),
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(minHeight: constraints.maxHeight),
-                  child: IntrinsicHeight(
+      body: Stack(
+        children: <Widget>[
+          _LiquidBackground(animation: _ambient),
+          SafeArea(
+            child: LayoutBuilder(
+              builder: (BuildContext context, BoxConstraints constraints) {
+                return SingleChildScrollView(
+                  physics: const BouncingScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+                  child: ConstrainedBox(
+                    constraints:
+                        BoxConstraints(minHeight: constraints.maxHeight - 44),
                     child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: <Widget>[
-                        FadeTransition(
-                          opacity: _heroAnim,
-                          child: _Hero(animation: _heroAnim),
-                        ),
-                        Expanded(
-                          child: _LoginSheet(
-                            animation: _sheetAnim,
-                            formKey: _formKey,
-                            emailController: _email,
-                            passwordController: _password,
-                            submitting: submitting,
-                            rememberMe: _rememberMe,
-                            onRememberChanged: (bool v) =>
-                                setState(() => _rememberMe = v),
-                            onSubmit: _submit,
-                            onBiometric: _biometricLogin,
-                            onForgot: () =>
-                                context.push(AppRoutes.forgotPassword),
-                            onSignup: () => context.push(AppRoutes.signup),
-                            onSocial: _comingSoon,
-                          ),
+                        _BrandBar(animation: _heroAnim),
+                        const SizedBox(height: 18),
+                        _StatusHero(animation: _heroAnim),
+                        const SizedBox(height: 18),
+                        _LoginCard(
+                          animation: _cardAnim,
+                          formKey: _formKey,
+                          emailController: _email,
+                          passwordController: _password,
+                          submitting: submitting,
+                          rememberMe: _rememberMe,
+                          onRememberChanged: (bool v) =>
+                              setState(() => _rememberMe = v),
+                          onSubmit: _submit,
+                          onBiometric: _biometricLogin,
+                          onForgot: () => context.push(AppRoutes.forgotPassword),
+                          onSignup: () => context.push(AppRoutes.signup),
+                          onSocial: _comingSoon,
                         ),
                       ],
                     ),
                   ),
-                ),
-              );
-            },
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Animated warm gradient with slowly drifting blurred orbs that read as the
+/// flowing "liquid glass" swirls from the reference design.
+class _LiquidBackground extends StatelessWidget {
+  const _LiquidBackground({required this.animation});
+  final Animation<double> animation;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: animation,
+      builder: (BuildContext context, _) {
+        final double t = animation.value * 2 * math.pi;
+        return DecoratedBox(
+          decoration: const BoxDecoration(gradient: _Glass.backdrop),
+          child: Stack(
+            children: <Widget>[
+              _orb(
+                top: 80 + math.sin(t) * 26,
+                left: -70 + math.cos(t) * 22,
+                size: 280,
+                color: _Glass.glow.withValues(alpha: 0.55),
+              ),
+              _orb(
+                top: 220 + math.cos(t * 0.8) * 30,
+                right: -90 + math.sin(t * 0.8) * 26,
+                size: 320,
+                color: _Glass.cream.withValues(alpha: 0.40),
+              ),
+              _orb(
+                bottom: -60 + math.sin(t * 1.2) * 24,
+                left: -40 + math.cos(t * 1.1) * 30,
+                size: 300,
+                color: _Glass.espresso.withValues(alpha: 0.35),
+              ),
+              _orb(
+                bottom: 120 + math.cos(t) * 20,
+                right: -60 + math.sin(t) * 18,
+                size: 200,
+                color: AppColors.primary.withValues(alpha: 0.28),
+              ),
+              // Soft frost veil to bind the orbs into a cohesive glass surface.
+              BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 60, sigmaY: 60),
+                child: const ColoredBox(color: Colors.transparent),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _orb({
+    double? top,
+    double? bottom,
+    double? left,
+    double? right,
+    required double size,
+    required Color color,
+  }) {
+    return Positioned(
+      top: top,
+      bottom: bottom,
+      left: left,
+      right: right,
+      child: Container(
+        height: size,
+        width: size,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: RadialGradient(
+            colors: <Color>[color, color.withValues(alpha: 0)],
           ),
         ),
       ),
@@ -149,137 +258,317 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   }
 }
 
-/// Branded hero on the gradient backdrop with floating decorative shapes.
-class _Hero extends StatefulWidget {
-  const _Hero({required this.animation});
-  final Animation<double> animation;
+/// A reusable frosted-glass panel: blurred backdrop, translucent fill, a bright
+/// top highlight border and a soft drop shadow — the core liquid-glass unit.
+class GlassPanel extends StatelessWidget {
+  const GlassPanel({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.all(20),
+    this.radius = 28,
+    this.blur = 22,
+    this.opacity = 0.22,
+    this.borderOpacity = 0.5,
+  });
 
-  @override
-  State<_Hero> createState() => _HeroState();
-}
-
-class _HeroState extends State<_Hero> with SingleTickerProviderStateMixin {
-  late final AnimationController _taglineController = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1400),
-  )..repeat(reverse: true);
-
-  late final Animation<Offset> _taglineOffset = Tween<Offset>(
-    begin: const Offset(0, 0.08),
-    end: Offset.zero,
-  ).animate(CurvedAnimation(parent: _taglineController, curve: Curves.easeInOut));
-
-  late final Animation<double> _taglineOpacity = CurvedAnimation(
-    parent: _taglineController,
-    curve: Curves.easeInOut,
-  );
-
-  @override
-  void dispose() {
-    _taglineController.dispose();
-    super.dispose();
-  }
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  final double radius;
+  final double blur;
+  final double opacity;
+  final double borderOpacity;
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 230,
-      width: double.infinity,
-      child: Stack(
+    final BorderRadius border = BorderRadius.circular(radius);
+    return ClipRRect(
+      borderRadius: border,
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+        child: Container(
+          padding: padding,
+          decoration: BoxDecoration(
+            borderRadius: border,
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: <Color>[
+                Colors.white.withValues(alpha: opacity + 0.10),
+                Colors.white.withValues(alpha: opacity),
+              ],
+            ),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: borderOpacity),
+              width: 1.2,
+            ),
+            boxShadow: <BoxShadow>[
+              BoxShadow(
+                color: _Glass.espresso.withValues(alpha: 0.18),
+                blurRadius: 28,
+                offset: const Offset(0, 14),
+              ),
+            ],
+          ),
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
+/// Top bar: glass app emblem, wordmark and a live "secure" status pill.
+class _BrandBar extends StatelessWidget {
+  const _BrandBar({required this.animation});
+  final Animation<double> animation;
+
+  @override
+  Widget build(BuildContext context) {
+    return FadeTransition(
+      opacity: animation,
+      child: Row(
         children: <Widget>[
-          Positioned(
-            top: -30,
-            right: -40,
-            child: _blob(150, Colors.white.withValues(alpha: 0.12)),
+          GlassPanel(
+            radius: 18,
+            padding: const EdgeInsets.all(11),
+            opacity: 0.26,
+            child: const Icon(Icons.navigation_rounded,
+                color: Colors.white, size: 24),
           ),
-          Positioned(
-            top: 70,
-            left: -50,
-            child: _blob(120, Colors.white.withValues(alpha: 0.08)),
-          ),
-          const Positioned(
-            top: 40,
-            right: 30,
-            child: Icon(Icons.location_on_rounded,
-                color: Colors.white24, size: 28),
-          ),
-          const Positioned(
-            bottom: 56,
-            left: 36,
-            child: Icon(Icons.near_me_rounded, color: Colors.white24, size: 22),
-          ),
-          Center(
-            child: ScaleTransition(
-              scale: Tween<double>(begin: 0.7, end: 1.0).animate(widget.animation),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.35),
-                  borderRadius: BorderRadius.circular(28),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.15),
-                  ),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Container(
-                      height: 78,
-                      width: 78,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.18),
-                        borderRadius: BorderRadius.circular(24),
-                        border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.35)),
-                      ),
-                      child: const Icon(Icons.navigation_rounded,
-                          color: Colors.white, size: 42),
-                    ),
-                    const SizedBox(height: 16),
-                    const Text(
-                      'WaveGo',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 30,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.5,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    SlideTransition(
-                      position: _taglineOffset,
-                      child: FadeTransition(
-                        opacity: _taglineOpacity,
-                        child: Text(
-                          'Fast rides. Fair pricing. Real comfort.',
-                          style: TextStyle(
-                            color: Colors.white.withValues(alpha: 1.0),
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
+          const SizedBox(width: 12),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              const Text(
+                'WaveGo',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 22,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.4,
                 ),
               ),
+              Text(
+                'Your ride, beautifully tracked',
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.78),
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+          const Spacer(),
+          GlassPanel(
+            radius: 22,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            opacity: 0.24,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Container(
+                  height: 8,
+                  width: 8,
+                  decoration: const BoxDecoration(
+                    color: AppColors.success,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                const Text(
+                  'Secure',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
             ),
           ),
         ],
       ),
     );
   }
-
-  Widget _blob(double size, Color color) => Container(
-        height: size,
-        width: size,
-        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-      );
 }
 
-/// The elevated rounded sheet holding the login form.
-class _LoginSheet extends StatelessWidget {
-  const _LoginSheet({
+/// Hero card mirroring the reference widget: bold status headline, a vehicle
+/// emblem, a metric row and a strip of frosted quick-control buttons.
+class _StatusHero extends StatelessWidget {
+  const _StatusHero({required this.animation});
+  final Animation<double> animation;
+
+  @override
+  Widget build(BuildContext context) {
+    return SlideTransition(
+      position: Tween<Offset>(
+        begin: const Offset(0, 0.10),
+        end: Offset.zero,
+      ).animate(animation),
+      child: FadeTransition(
+        opacity: animation,
+        child: GlassPanel(
+          padding: const EdgeInsets.fromLTRB(22, 20, 22, 18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          'WAVE GO',
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.7),
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 2,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        const Text(
+                          'ALL\nGOOD',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 40,
+                            height: 1.02,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -1,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(
+                    Icons.lock_rounded,
+                    color: Colors.white.withValues(alpha: 0.85),
+                    size: 22,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Align(
+                alignment: Alignment.centerRight,
+                child: Icon(
+                  Icons.directions_car_filled_rounded,
+                  size: 76,
+                  color: Colors.white.withValues(alpha: 0.92),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Container(
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.28),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: FractionallySizedBox(
+                  alignment: Alignment.centerLeft,
+                  widthFactor: 0.7,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: <Widget>[
+                  Icon(Icons.local_gas_station_rounded,
+                      size: 18, color: Colors.white.withValues(alpha: 0.85)),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Fuel level',
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.85),
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  const Spacer(),
+                  const Text(
+                    '70',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  Text(
+                    ' %  /  ',
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.7),
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  const Text(
+                    '244',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  Text(
+                    ' km',
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.7),
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              const Row(
+                children: <Widget>[
+                  Expanded(child: _MiniControl(icon: Icons.lock_outline_rounded)),
+                  SizedBox(width: 10),
+                  Expanded(child: _MiniControl(icon: Icons.lock_open_rounded)),
+                  SizedBox(width: 10),
+                  Expanded(child: _MiniControl(icon: Icons.ac_unit_rounded)),
+                  SizedBox(width: 10),
+                  Expanded(
+                      child: _MiniControl(
+                          icon: Icons.directions_car_filled_outlined)),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MiniControl extends StatelessWidget {
+  const _MiniControl({required this.icon});
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 46,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.28)),
+      ),
+      child: Icon(icon, color: Colors.white.withValues(alpha: 0.92), size: 22),
+    );
+  }
+}
+
+/// The frosted login form card.
+class _LoginCard extends StatelessWidget {
+  const _LoginCard({
     required this.animation,
     required this.formKey,
     required this.emailController,
@@ -309,178 +598,187 @@ class _LoginSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme scheme = Theme.of(context).colorScheme;
-    final TextTheme text = Theme.of(context).textTheme;
-
     return SlideTransition(
       position: Tween<Offset>(
-        begin: const Offset(0, 0.15),
+        begin: const Offset(0, 0.14),
         end: Offset.zero,
       ).animate(animation),
       child: FadeTransition(
         opacity: animation,
-        child: Container(
-          width: double.infinity,
-          decoration: BoxDecoration(
-            color: scheme.surface,
-            borderRadius:
-                const BorderRadius.vertical(top: Radius.circular(34)),
-          ),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(24, 28, 24, 28),
-            physics: const ClampingScrollPhysics(),
-            child: Form(
-              key: formKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  Center(
-                    child: Container(
-                      height: 5,
-                      width: 44,
-                      decoration: BoxDecoration(
-                        color: scheme.outline,
-                        borderRadius: BorderRadius.circular(3),
+        child: GlassPanel(
+          padding: const EdgeInsets.fromLTRB(22, 24, 22, 22),
+          opacity: 0.26,
+          child: Form(
+            key: formKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                const Text(
+                  'Welcome back',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 26,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.5,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Sign in to keep your journey in sync.',
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.78),
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                const SizedBox(height: 24),
+                _GlassField(
+                  controller: emailController,
+                  label: 'Email address',
+                  hint: 'you@example.com',
+                  icon: Icons.alternate_email_rounded,
+                  keyboardType: TextInputType.emailAddress,
+                  textInputAction: TextInputAction.next,
+                  validator: Validators.email,
+                ),
+                const SizedBox(height: 16),
+                _GlassField(
+                  controller: passwordController,
+                  label: 'Password',
+                  hint: 'Enter your password',
+                  icon: Icons.lock_outline_rounded,
+                  obscure: true,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: onSubmit,
+                  validator: (String? v) =>
+                      Validators.required(v, field: 'Password'),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: <Widget>[
+                    _RememberMe(value: rememberMe, onChanged: onRememberChanged),
+                    const Spacer(),
+                    GestureDetector(
+                      onTap: onForgot,
+                      behavior: HitTestBehavior.opaque,
+                      child: const Text(
+                        'Forgot password?',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 24),
-                  Text('Welcome back 👋',
-                      style: text.headlineSmall
-                          ?.copyWith(fontWeight: FontWeight.w800)),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Sign in to continue your journey.',
-                    style: text.bodyMedium
-                        ?.copyWith(color: scheme.onSurfaceVariant),
-                  ),
-                  const SizedBox(height: 26),
-                  _AuthField(
-                    controller: emailController,
-                    label: 'Email address',
-                    hint: 'you@example.com',
-                    icon: Icons.alternate_email_rounded,
-                    keyboardType: TextInputType.emailAddress,
-                    textInputAction: TextInputAction.next,
-                    validator: Validators.email,
-                  ),
-                  const SizedBox(height: 18),
-                  _AuthField(
-                    controller: passwordController,
-                    label: 'Password',
-                    hint: 'Enter your password',
-                    icon: Icons.lock_outline_rounded,
-                    obscure: true,
-                    textInputAction: TextInputAction.done,
-                    onSubmitted: onSubmit,
-                    validator: (String? v) =>
-                        Validators.required(v, field: 'Password'),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: <Widget>[
-                      _RememberMe(
-                        value: rememberMe,
-                        onChanged: onRememberChanged,
+                  ],
+                ),
+                const SizedBox(height: 22),
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: _PrimaryButton(
+                        label: 'Sign in',
+                        loading: submitting,
+                        onPressed: onSubmit,
                       ),
-                      const Spacer(),
+                    ),
+                    const SizedBox(width: 12),
+                    _GlassIconButton(
+                      icon: Icons.fingerprint_rounded,
+                      onTap: onBiometric,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 22),
+                Row(
+                  children: <Widget>[
+                    Expanded(child: _divider()),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Text(
+                        'or continue with',
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.78),
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                    Expanded(child: _divider()),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: _SocialButton(
+                        label: 'Google',
+                        icon: Icons.g_mobiledata_rounded,
+                        onTap: () => onSocial('Google'),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _SocialButton(
+                        label: 'Apple',
+                        icon: Icons.apple_rounded,
+                        onTap: () => onSocial('Apple'),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 22),
+                Center(
+                  child: Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: <Widget>[
+                      Text(
+                        "Don't have an account? ",
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.82),
+                          fontSize: 14,
+                        ),
+                      ),
                       GestureDetector(
-                        onTap: onForgot,
-                        child: Text(
-                          'Forgot password?',
-                          style: text.labelLarge
-                              ?.copyWith(color: AppColors.primary),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 22),
-                  Row(
-                    children: <Widget>[
-                      Expanded(
-                        child: _PrimaryButton(
-                          label: 'Sign in',
-                          loading: submitting,
-                          onPressed: onSubmit,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      _BiometricButton(onTap: onBiometric),
-                    ],
-                  ),
-                  const SizedBox(height: 24),
-                  Row(
-                    children: <Widget>[
-                      Expanded(child: Divider(color: scheme.outline)),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        child: Text('or continue with',
-                            style: text.bodySmall),
-                      ),
-                      Expanded(child: Divider(color: scheme.outline)),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
-                  Row(
-                    children: <Widget>[
-                      Expanded(
-                        child: _SocialButton(
-                          label: 'Google',
-                          icon: Icons.g_mobiledata_rounded,
-                          onTap: () => onSocial('Google'),
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: _SocialButton(
-                          label: 'Apple',
-                          icon: Icons.apple_rounded,
-                          onTap: () => onSocial('Apple'),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 24),
-                  Center(
-                    child: Wrap(
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: <Widget>[
-                        Text("Don't have an account? ",
-                            style: text.bodyMedium),
-                        GestureDetector(
-                          onTap: onSignup,
-                          child: Text(
-                            'Create one',
-                            style: text.labelLarge?.copyWith(
-                              color: AppColors.primary,
-                              fontWeight: FontWeight.w700,
-                            ),
+                        onTap: onSignup,
+                        behavior: HitTestBehavior.opaque,
+                        child: const Text(
+                          'Create one',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
                           ),
                         ),
-                      ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Center(
+                  child: Text(
+                    'Demo · demo@wavego.app · Wavego@123',
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.6),
+                      fontSize: 12,
                     ),
                   ),
-                  const SizedBox(height: 6),
-                  Center(
-                    child: Text(
-                      'Demo · demo@wavego.app · Wavego@123',
-                      style: text.bodySmall
-                          ?.copyWith(color: scheme.onSurfaceVariant),
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),
       ),
     );
   }
+
+  Widget _divider() =>
+      Container(height: 1, color: Colors.white.withValues(alpha: 0.28));
 }
 
-/// A focus-reactive text field with an animated border glow and error state.
-class _AuthField extends StatefulWidget {
-  const _AuthField({
+/// Translucent, focus-reactive text field tuned for the glass surface.
+class _GlassField extends StatefulWidget {
+  const _GlassField({
     required this.controller,
     required this.label,
     required this.hint,
@@ -503,10 +801,10 @@ class _AuthField extends StatefulWidget {
   final VoidCallback? onSubmitted;
 
   @override
-  State<_AuthField> createState() => _AuthFieldState();
+  State<_GlassField> createState() => _GlassFieldState();
 }
 
-class _AuthFieldState extends State<_AuthField> {
+class _GlassFieldState extends State<_GlassField> {
   final FocusNode _node = FocusNode();
   bool _focused = false;
   late bool _obscured = widget.obscure;
@@ -525,9 +823,6 @@ class _AuthFieldState extends State<_AuthField> {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme scheme = Theme.of(context).colorScheme;
-    final TextTheme text = Theme.of(context).textTheme;
-
     return FormField<String>(
       initialValue: widget.controller.text,
       validator: widget.validator,
@@ -536,29 +831,36 @@ class _AuthFieldState extends State<_AuthField> {
         final Color borderColor = hasError
             ? AppColors.error
             : _focused
-                ? AppColors.primary
-                : scheme.outline;
-        final Color accent =
-            hasError ? AppColors.error : (_focused ? AppColors.primary : scheme.onSurfaceVariant);
+                ? Colors.white
+                : Colors.white.withValues(alpha: 0.30);
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Text(widget.label, style: text.labelLarge),
+            Text(
+              widget.label,
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.85),
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
             const SizedBox(height: 8),
             AnimatedContainer(
               duration: const Duration(milliseconds: 200),
               curve: Curves.easeOut,
               padding: const EdgeInsets.symmetric(horizontal: 14),
               decoration: BoxDecoration(
-                color: scheme.surfaceContainerHighest,
+                color: Colors.white.withValues(alpha: _focused ? 0.22 : 0.14),
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(
-                    color: borderColor, width: _focused || hasError ? 1.6 : 1),
+                  color: borderColor,
+                  width: _focused || hasError ? 1.6 : 1.1,
+                ),
                 boxShadow: _focused && !hasError
                     ? <BoxShadow>[
                         BoxShadow(
-                          color: AppColors.primary.withValues(alpha: 0.16),
+                          color: Colors.white.withValues(alpha: 0.22),
                           blurRadius: 14,
                           offset: const Offset(0, 4),
                         ),
@@ -567,7 +869,8 @@ class _AuthFieldState extends State<_AuthField> {
               ),
               child: Row(
                 children: <Widget>[
-                  Icon(widget.icon, color: accent, size: 22),
+                  Icon(widget.icon,
+                      color: Colors.white.withValues(alpha: 0.9), size: 22),
                   const SizedBox(width: 10),
                   Expanded(
                     child: TextField(
@@ -578,13 +881,21 @@ class _AuthFieldState extends State<_AuthField> {
                       textInputAction: widget.textInputAction,
                       onChanged: state.didChange,
                       onSubmitted: (_) => widget.onSubmitted?.call(),
-                      style: text.bodyLarge,
+                      cursorColor: Colors.white,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w500,
+                      ),
                       decoration: InputDecoration(
                         isCollapsed: true,
                         border: InputBorder.none,
                         hintText: widget.hint,
-                        hintStyle: text.bodyLarge
-                            ?.copyWith(color: scheme.onSurfaceVariant),
+                        hintStyle: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.55),
+                          fontSize: 16,
+                          fontWeight: FontWeight.w400,
+                        ),
                         contentPadding:
                             const EdgeInsets.symmetric(vertical: 16),
                       ),
@@ -593,11 +904,12 @@ class _AuthFieldState extends State<_AuthField> {
                   if (widget.obscure)
                     GestureDetector(
                       onTap: () => setState(() => _obscured = !_obscured),
+                      behavior: HitTestBehavior.opaque,
                       child: Icon(
                         _obscured
                             ? Icons.visibility_off_outlined
                             : Icons.visibility_outlined,
-                        color: scheme.onSurfaceVariant,
+                        color: Colors.white.withValues(alpha: 0.78),
                         size: 20,
                       ),
                     ),
@@ -611,8 +923,11 @@ class _AuthFieldState extends State<_AuthField> {
                       padding: const EdgeInsets.only(top: 6, left: 4),
                       child: Text(
                         state.errorText!,
-                        style: text.bodySmall
-                            ?.copyWith(color: AppColors.error),
+                        style: const TextStyle(
+                          color: Color(0xFFFFD7D2),
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
                     )
                   : const SizedBox.shrink(),
@@ -642,30 +957,34 @@ class _RememberMe extends StatelessWidget {
             height: 22,
             width: 22,
             decoration: BoxDecoration(
-              color: value ? AppColors.primary : Colors.transparent,
+              color: value ? Colors.white : Colors.white.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(7),
               border: Border.all(
-                color: value
-                    ? AppColors.primary
-                    : Theme.of(context).colorScheme.outline,
+                color: Colors.white.withValues(alpha: value ? 1 : 0.5),
                 width: 1.6,
               ),
             ),
             child: value
                 ? const Icon(Icons.check_rounded,
-                    size: 16, color: Colors.white)
+                    size: 16, color: _Glass.taupe)
                 : null,
           ),
           const SizedBox(width: 8),
-          Text('Remember me',
-              style: Theme.of(context).textTheme.bodyMedium),
+          Text(
+            'Remember me',
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.85),
+              fontSize: 14,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
         ],
       ),
     );
   }
 }
 
-/// Gradient primary button with a press-scale animation and loading state.
+/// Solid peach-accent primary CTA with a press-scale and loading state.
 class _PrimaryButton extends StatefulWidget {
   const _PrimaryButton({
     required this.label,
@@ -702,11 +1021,16 @@ class _PrimaryButtonState extends State<_PrimaryButton> {
           height: 56,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            gradient: AppColors.brandGradient,
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: <Color>[AppColors.primary, AppColors.primaryDark],
+            ),
             borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.4)),
             boxShadow: <BoxShadow>[
               BoxShadow(
-                color: AppColors.primary.withValues(alpha: 0.3),
+                color: AppColors.primaryDark.withValues(alpha: 0.45),
                 blurRadius: 18,
                 offset: const Offset(0, 8),
               ),
@@ -718,8 +1042,7 @@ class _PrimaryButtonState extends State<_PrimaryButton> {
                   width: 24,
                   child: CircularProgressIndicator(
                     strokeWidth: 2.6,
-                    valueColor:
-                        AlwaysStoppedAnimation<Color>(Colors.white),
+                    valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
                   ),
                 )
               : Row(
@@ -744,26 +1067,24 @@ class _PrimaryButtonState extends State<_PrimaryButton> {
   }
 }
 
-class _BiometricButton extends StatelessWidget {
-  const _BiometricButton({required this.onTap});
+class _GlassIconButton extends StatelessWidget {
+  const _GlassIconButton({required this.icon, required this.onTap});
+  final IconData icon;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme scheme = Theme.of(context).colorScheme;
-    return InkWell(
+    return GestureDetector(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
       child: Container(
         height: 56,
         width: 56,
         decoration: BoxDecoration(
-          color: scheme.surfaceContainerHighest,
+          color: Colors.white.withValues(alpha: 0.18),
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: scheme.outline),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.4)),
         ),
-        child: const Icon(Icons.fingerprint_rounded,
-            color: AppColors.primary, size: 28),
+        child: Icon(icon, color: Colors.white, size: 28),
       ),
     );
   }
@@ -782,29 +1103,28 @@ class _SocialButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme scheme = Theme.of(context).colorScheme;
-    return InkWell(
+    return GestureDetector(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
       child: Container(
-        height: 54,
+        height: 52,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: scheme.surface,
+          color: Colors.white.withValues(alpha: 0.16),
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: scheme.outline),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.32)),
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: <Widget>[
-            Icon(icon, size: 26, color: scheme.onSurface),
+            Icon(icon, size: 26, color: Colors.white),
             const SizedBox(width: 8),
             Text(
               label,
-              style: Theme.of(context)
-                  .textTheme
-                  .labelLarge
-                  ?.copyWith(fontWeight: FontWeight.w600),
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ],
         ),
